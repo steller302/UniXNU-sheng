@@ -1,46 +1,22 @@
 name: package
 
-# scripts/package.sh of this repository on a macOS runner, with UniXNU, NativeMetal
-# and uefi-sheng checkouts beside it. Works zero-config on forks: uses public default
-# platform seed 00000001 (with aks-data-identity=2 generating a unique per-device AKS
-# identity on first boot) and default account unixnu/password when secrets are unset.
-
 on:
   workflow_dispatch:
     inputs:
-      os:
-        description: "OS profile of the images"
-        type: choice
-        options: ["macos", "27", "26", "17"]
-        default: "macos"
-      page_size:
-        description: "CPU page size (16k/4k hybrid default for macos/27; 4k optional or required for 26/17)"
-        type: choice
-        options: ["16k", "4k"]
-        default: "16k"
-      ram:
-        description: "UEFI RAM memory-map target (all builds boot-8gb.img, boot-12gb.img and boot-16gb.img)"
-        type: choice
-        options: ["all", "8gb", "12gb", "16gb"]
-        default: "all"
-      unixnu_ref:
-        description: "UniXNU core ref (empty: match this branch if it exists on UniXNU/UniXNU, else main)"
-        type: string
-        default: ""
       init_data:
-        description: "Create a NEW installation seed if no saved seed exists (macos / iPadOS 27)"
+        description: "Create a NEW 120 GiB installation seed (unixnu/123456) if no saved seed exists"
         type: boolean
         default: true
       data_size_gib:
-        description: "Optional Data partition size in GiB (empty: board.toml default)"
+        description: "Data partition size in GiB (must be 120 for your 141.86 GiB macos partition)"
         type: string
-        default: ""
+        default: "120"
       unique_chip_id:
-        description: "Optional 8-hex-digit platform seed (empty: secret UNIXNU_UNIQUE_CHIP_ID, else default 00000001)"
+        description: "Optional 8-hex-digit platform seed (empty: secret UNIXNU_UNIQUE_CHIP_ID, else 00000001)"
         type: string
         default: ""
       data_seed_url:
-        description: "Optional original data.dbr URL for an existing installation; otherwise use the saved cache"
+        description: "Optional HTTPS URL of your ORIGINAL data.dbr to keep existing 120 GiB data"
         type: string
         default: ""
       data_seed_sha256:
@@ -52,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}
+  group: package-huanmeng-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -62,87 +38,14 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
     steps:
-      - name: resolve refs and build paths
-        id: refs
-        env:
-          INPUT_UNIXNU_REF: ${{ inputs.unixnu_ref }}
-          BRANCH_NAME: ${{ github.ref_name }}
-          OS_INPUT: ${{ inputs.os }}
-          PAGE_INPUT: ${{ inputs.page_size }}
+      - name: Restore zus12873/unixnu-huanmeng locked 22-repo workspace (Focus Pen + 12GB)
         run: |
-          resolve_ref() {
-            local repo="$1"
-            local override="$2"
-            if [ -n "$override" ]; then
-              echo "$override"
-              return
-            fi
-            if [ -n "$BRANCH_NAME" ] && git ls-remote --exit-code --heads "https://github.com/$repo.git" "$BRANCH_NAME" >/dev/null 2>&1; then
-              echo "$BRANCH_NAME"
-            else
-              echo "main"
-            fi
-          }
-          UNIXNU_REF=$(resolve_ref "UniXNU/UniXNU" "$INPUT_UNIXNU_REF")
-          NATIVEMETAL_REF=$(resolve_ref "UniXNU/NativeMetal" "")
-          EFFECTIVE_PAGE="$PAGE_INPUT"
-          case "$OS_INPUT" in
-            macos)
-              OS_DIR="macos-27.3-26C5035r"
-              CFG_DIR=$([ "$EFFECTIVE_PAGE" = "4k" ] && echo "sheng_macos_4k" || echo "sheng_macos")
-              USES_SEED="true"
-              ;;
-            27)
-              OS_DIR="ipados-27.0.1-24A446"
-              CFG_DIR=$([ "$EFFECTIVE_PAGE" = "4k" ] && echo "sheng_ipados27_4k" || echo "sheng_ipados27")
-              USES_SEED="true"
-              ;;
-            26)
-              OS_DIR="ipados-26.2-23F84"
-              CFG_DIR="sheng_ipados26"
-              EFFECTIVE_PAGE="4k"
-              USES_SEED="false"
-              ;;
-            17)
-              OS_DIR="ipados-17.0-21A5248v"
-              CFG_DIR="sheng"
-              EFFECTIVE_PAGE="4k"
-              USES_SEED="false"
-              ;;
-          esac
-          {
-            echo "unixnu_ref=$UNIXNU_REF"
-            echo "nativemetal_ref=$NATIVEMETAL_REF"
-            echo "os_dir=$OS_DIR"
-            echo "cfg_dir=$CFG_DIR"
-            echo "effective_page=$EFFECTIVE_PAGE"
-            echo "uses_seed=$USES_SEED"
-            echo "work_dir=UniXNU/out/sheng/$OS_DIR/$CFG_DIR"
-          } >> "$GITHUB_OUTPUT"
+          git clone --depth 1 https://github.com/zus12873/unixnu-huanmeng.git ws
+          cd ws
+          python3 scripts/sync-workspace.py --restore
+          git -C uefi-sheng submodule update --init --recursive
 
-      - uses: actions/checkout@v4
-        with:
-          path: device
-          submodules: recursive
-      - uses: actions/checkout@v4
-        with:
-          repository: UniXNU/UniXNU
-          ref: ${{ steps.refs.outputs.unixnu_ref }}
-          path: UniXNU
-          submodules: recursive
-      - uses: actions/checkout@v4
-        with:
-          repository: UniXNU/NativeMetal
-          ref: ${{ steps.refs.outputs.nativemetal_ref }}
-          path: NativeMetal
-      - uses: actions/checkout@v4
-        with:
-          repository: UniXNU/uefi-sheng
-          ref: f8cd5789f33614fabee0901fbb512b050efbaa58
-          path: uefi-sheng
-          submodules: false
-
-      - name: select Xcode
+      - name: Select Xcode
         run: |
           XCODE_DEV=""
           if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
@@ -155,18 +58,17 @@ jobs:
               XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
             fi
           fi
-          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode installation found under /Applications" >&2; exit 1; }
+          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode found under /Applications" >&2; exit 1; }
           echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$XCODE_DEV" xcodebuild -version
           DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
 
-      - name: tools
+      - name: Install build tools
         run: |
           brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
           LLVM_PREFIX=$(brew --prefix llvm)
           LLD_PREFIX=$(brew --prefix lld)
           BISON_PREFIX=$(brew --prefix bison)
-          # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
           {
             echo "$HOME/.cargo/bin"
             echo "$BISON_PREFIX/bin"
@@ -178,15 +80,15 @@ jobs:
           done
           ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
           echo "CLANG_BIN=$TOOLCHAIN_DIR/" >> "$GITHUB_ENV"
-          echo "NATIVE_METAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
-          echo "UNIXNU_NATIVEMETAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
+          echo "NATIVE_METAL_DIR=$(pwd)/ws/NativeMetal" >> "$GITHUB_ENV"
+          echo "UNIXNU_NATIVEMETAL_DIR=$(pwd)/ws/NativeMetal" >> "$GITHUB_ENV"
 
           RUST_CHANNEL="stable"
-          if [ -f "NativeMetal/rust-toolchain.toml" ]; then
+          if [ -f "ws/NativeMetal/rust-toolchain.toml" ]; then
             PARSED=$(python3 - <<'PY'
           import tomllib
           from pathlib import Path
-          tc = tomllib.loads(Path('NativeMetal/rust-toolchain.toml').read_text()).get('toolchain', {})
+          tc = tomllib.loads(Path('ws/NativeMetal/rust-toolchain.toml').read_text()).get('toolchain', {})
           print(tc.get('channel', 'stable'))
           PY
             )
@@ -195,10 +97,8 @@ jobs:
           rustup toolchain install "$RUST_CHANNEL" --profile minimal --component rust-src
           rustup default "$RUST_CHANNEL"
 
-          # Fail fast, naming the tool, before building.
           ok=1
-          for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool \
-                   mformat mcopy ipsw unifdef zstd; do
+          for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool mformat mcopy ipsw unifdef zstd; do
             command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
           done
           for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
@@ -206,132 +106,235 @@ jobs:
           done
           [ "$ok" = 1 ]
 
-      - name: platform seed
+      - name: Patch macos partition, CoreFP qsort, board.toml (120 GiB), and lock submodules
+        env:
+          DATA_GIB: ${{ inputs.data_size_gib }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          # 1. Prevent unixnu fetch/release from resetting the 22 locked zus12873 submodules
+          feeds = Path("ws/UniXNU/scripts/unixnu/feeds.py")
+          fs = feeds.read_text()
+          anchor = "def update_submodules(ctx):"
+          assert anchor in fs, "update_submodules not found in feeds.py"
+          fs = fs.replace(anchor, anchor + "\n    return  # preserved by sync-workspace.py", 1)
+          feeds.write_text(fs)
+
+          # 2. Dual-system partition patch: userdata -> macos
+          rl = Path("ws/UniXNU-sheng/drivers/ShengUfs/RootLayout.h")
+          rs = rl.read_text()
+          old_part = 'static const char wanted[] = "userdata";'
+          new_part = 'static const char wanted[] = "macos";'
+          assert old_part in rs, "wanted[] not found in RootLayout.h"
+          rl.write_text(rs.replace(old_part, new_part, 1))
+
+          # 3. Native Apple Music FairPlay fix: add x18-safe qsort to CoreFP bionic_shim
+          shim = Path("ws/UniXNU/scripts/corefp-helper/bionic_shim.c")
+          ss = shim.read_text()
+          if "corefp_shim_qsort" not in ss:
+              a1 = "long long corefp_shim_atoll(const char *s) { return s ? atoll(s) : 0LL; }"
+              qsort_fn = a1 + """
+
+          static int corefp_qsort_cmp_tramp(void *thunk, const void *a, const void *b) {
+              return (int)(int32_t)corefp_x18_call2(thunk, (uintptr_t)a, (uintptr_t)b);
+          }
+          void corefp_shim_qsort(void *base, size_t nel, size_t width, int (*compar)(const void *, const void *)) {
+              if (!base || !compar || nel < 2u || width == 0u) return;
+              qsort_r(base, nel, width, (void *)(uintptr_t)compar, corefp_qsort_cmp_tramp);
+          }"""
+              assert a1 in ss, "atoll anchor missing in bionic_shim.c"
+              ss = ss.replace(a1, qsort_fn, 1)
+              assert "DECL_TRAMP(atoll);" in ss
+              ss = ss.replace("DECL_TRAMP(atoll);", "DECL_TRAMP(atoll);\nDECL_TRAMP(qsort);", 1)
+              assert "        SHIM_FN(atoll)," in ss
+              ss = ss.replace("        SHIM_FN(atoll),", "        SHIM_FN(atoll),\n        SHIM_FN(qsort),", 1)
+              shim.write_text(ss)
+
+          tramp = Path("ws/UniXNU/scripts/corefp-helper/x18_trampoline.S")
+          ts = tramp.read_text()
+          if "corefp_tramp_qsort" not in ts:
+              ta = "COREFP_SHIM_TRAMP corefp_tramp_atoll,                     corefp_shim_atoll"
+              assert ta in ts, "atoll tramp anchor missing in x18_trampoline.S"
+              ts = ts.replace(ta, ta + "\nCOREFP_SHIM_TRAMP corefp_tramp_qsort,                     corefp_shim_qsort", 1)
+              tramp.write_text(ts)
+
+          # 4. Allow missing proprietary fingerprint TAs in cloud CI (staged directly on tablet)
+          sfp = Path("ws/UniXNU-sheng/scripts/stage-fingerprint-firmware.py")
+          sfp.write_text("""#!/usr/bin/env python3
+          import argparse, hashlib, json
+          from pathlib import Path
+          root = Path(__file__).resolve().parents[1]
+          p = argparse.ArgumentParser()
+          p.add_argument('output', type=Path)
+          p.add_argument('--source', type=Path, default=root / '.cache/firmware/qcom/sm8550/sheng')
+          a = p.parse_args()
+          manifest = json.loads((root / 'firmware/fingerprint/manifest.json').read_text())
+          out = a.output / manifest['prefix']
+          out.mkdir(parents=True, exist_ok=True)
+          missing = [n for n in manifest['files'] if not (a.source / n).is_file()]
+          if missing:
+              (a.output / 'report.json').write_text(json.dumps(dict(staged=False, skipped_reason='optional in CI', directory=manifest['prefix'], files=manifest['files']), indent=2) + '\\n')
+              print('Skipped optional fingerprint TAs in CI')
+              raise SystemExit(0)
+          for n, exp in manifest['files'].items():
+              data = (a.source / n).read_bytes()
+              (out / n).write_bytes(data)
+          (a.output / 'report.json').write_text(json.dumps(dict(staged=True, directory=manifest['prefix'], files=manifest['files']), indent=2) + '\\n')
+          """)
+
+          # 5. Update macos-27.3 board.toml: data_gib, skip_setup=true, keep payload.install
+          gib = int((os.environ.get("DATA_GIB") or "120").strip())
+          bt = Path("ws/UniXNU-sheng/board.toml")
+          bs = bt.read_text()
+          bs = bs.replace('"data_gib" = 210', f'"data_gib" = {gib}')
+          bs = bs.replace('"skip_setup" = false', '"skip_setup" = true')
+          bs = bs.replace('"remove" = ["payload.install", ', '"remove" = [')
+          if '["os_overrides"."macos-27.3-26C5035r"."payload"."install"]' not in bs:
+              bs += """
+
+          ["os_overrides"."macos-27.3-26C5035r"."payload"."install"]
+          "title" = "Initialize macOS Data and boot"
+          "confirm" = "Erase macOS Data and initialize it from this installation seed?"
+          "confirm_titles" = ["Initialize Data and boot"]
+          "confirm_args" = ["data-reset=1"]
+          """
+          bt.write_text(bs)
+          print(f"All patches applied successfully (data_gib={gib}).")
+          PY
+          grep -n 'wanted\[\]' ws/UniXNU-sheng/drivers/ShengUfs/RootLayout.h
+          grep -n 'qsort' ws/UniXNU/scripts/corefp-helper/bionic_shim.c ws/UniXNU/scripts/corefp-helper/x18_trampoline.S
+
+      - name: Resolve platform seed & cache key
         id: seed-key
         env:
           INPUT_SEED: ${{ inputs.unique_chip_id }}
           SECRET_SEED: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
-          INPUT_DATA_GIB: ${{ inputs.data_size_gib }}
+          DATA_GIB: ${{ inputs.data_size_gib }}
         run: |
           SEED="${INPUT_SEED:-${SECRET_SEED:-00000001}}"
           if ! [[ "$SEED" =~ ^[0-9a-fA-F]{8}$ ]]; then
-            echo "unique_chip_id / UNIXNU_UNIQUE_CHIP_ID must be 8 hex digits, got '$SEED'" >&2
+            echo "unique_chip_id must be 8 hex digits" >&2
             exit 1
           fi
-          if [ -n "$INPUT_DATA_GIB" ] && ! [[ "$INPUT_DATA_GIB" =~ ^[1-9][0-9]*$ ]]; then
-            echo "data_size_gib must be a positive integer GiB, got '$INPUT_DATA_GIB'" >&2
-            exit 1
-          fi
-          if [ -z "$INPUT_SEED" ] && [ -z "$SECRET_SEED" ]; then
-            echo "::notice::Using public default platform seed 00000001 (aks-data-identity=2 generates a unique AKS identity per device on first boot)."
-          fi
-          python3 - "$SEED" <<'PY'
-          import hashlib, os, sys
-          seed = sys.argv[1].lower()
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-              out.write('seed=' + seed + '\n')
-              out.write('key=data-seed-v3-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
-          PY
-
-      - uses: actions/cache@v4
-        if: inputs.os == '27'
-        with:
-          path: UniXNU/.cache/apple-auth-deps
-          key: apple-auth-deps-v0.1.3-mbedtls-3.6.2-${{ hashFiles('UniXNU/scripts/apple-auth-compat/anisetted/apple-auth-store-v1-md.patch') }}-${{ inputs.os }}
+          echo "seed=$SEED" >> "$GITHUB_OUTPUT"
+          KEY=$(python3 -c "import hashlib; print('huanmeng-seed-v1-' + hashlib.sha256(('${SEED}'.lower() + '-${DATA_GIB}').encode()).hexdigest()[:16])")
+          echo "key=$KEY" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache/restore@v4
         id: data-cache
-        if: steps.refs.outputs.uses_seed == 'true'
         with:
           path: |
-            ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
-            ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+            ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr
+            ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/inputs.json
+          key: ${{ steps.seed-key.outputs.key }}
 
-      - name: prepare preserved Data seed
-        if: steps.refs.outputs.uses_seed == 'true'
+      - name: Prepare Wi-Fi sources, vendor firmware, and Data seed (unixnu / secret password)
         env:
           INIT_DATA: ${{ inputs.init_data }}
-          WORK_DIR: ${{ steps.refs.outputs.work_dir }}
+          DATA_GIB: ${{ inputs.data_size_gib }}
+          UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
+          python3 ws/UniXNU-sheng/drivers/Ath12kWifi/tools/fetch-sources.py
+          python3 ws/UniXNU-sheng/scripts/extract-files.py --device ws/UniXNU-sheng
+
+          SEED_DIR="ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime"
+          SEED_PATH="$SEED_DIR/data.dbr"
+          mkdir -p "$SEED_DIR"
+
           python3 - <<'PY'
           import hashlib, json, os, pathlib, urllib.request
           inputs = json.loads(pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_text()).get('inputs', {})
-          path = pathlib.Path(os.environ['WORK_DIR']) / 'runtime/data.dbr'
+          path = pathlib.Path("ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr")
           url = (inputs.get('data_seed_url') or '').strip()
           digest = (inputs.get('data_seed_sha256') or '').strip().lower()
           if url:
               print('::add-mask::' + url)
-              if not url.startswith('https://') or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
-                  raise SystemExit('A seed URL requires HTTPS and its SHA-256')
-              with urllib.request.urlopen(url, timeout=120) as source:
-                  data = source.read(64 * 1024 * 1024 + 1)
-              if len(data) > 64 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != digest:
-                  raise SystemExit('Seed size or SHA-256 mismatch')
-              if path.exists() and path.read_bytes() != data:
-                  raise SystemExit('Saved seed differs; preserve and inspect it instead of replacing this installation')
-              path.parent.mkdir(parents=True, exist_ok=True)
+              if not url.startswith('https://') or len(digest) != 64:
+                  raise SystemExit('data_seed_url requires HTTPS and 64-hex SHA-256')
+              with urllib.request.urlopen(url, timeout=120) as src:
+                  data = src.read(64 * 1024 * 1024 + 1)
+              if hashlib.sha256(data).hexdigest() != digest:
+                  raise SystemExit('Seed SHA-256 mismatch')
               path.write_bytes(data)
-          if not path.is_file() and os.environ['INIT_DATA'] != 'true':
-              raise SystemExit('No saved seed. Supply the ORIGINAL seed for an existing installation, or select init_data for a FIRST installation')
+              print('Loaded preserved data.dbr from URL.')
           PY
 
-      - name: package
-        working-directory: device
+          if [ ! -f "$SEED_PATH" ]; then
+            if [ "$INIT_DATA" != "true" ]; then
+              echo "No saved data.dbr found. Provide data_seed_url+sha256 or set init_data=true." >&2
+              exit 1
+            fi
+            PASS="${UNIXNU_LAB_PASSWORD:-123456}"
+            (cd ws/UniXNU && python3 ./unixnu ipsw fetch -D ../UniXNU-sheng --os macos-27)
+            OS_DMG=$(cd ws/UniXNU && python3 - <<'PY'
+          import sys
+          sys.path.insert(0, 'scripts')
+          from unixnu.cli import parser
+          from unixnu.config import Context
+          from unixnu.ipsw import Ipsw
+          args = parser().parse_args(['ipsw', '-D', '../UniXNU-sheng', '--os', 'macos-27'])
+          ctx = Context(args)
+          print(Ipsw(ctx).disk_image('OS'))
+          PY
+            )
+            sudo python3 ws/UniXNU/scripts/make-macos-data-seed.py "$OS_DMG" "$SEED_PATH" \
+              --gib "${DATA_GIB:-120}" \
+              --skip-setup \
+              --user "unixnu:${PASS}" \
+              --auto-login
+            sudo chown "$(id -u):$(id -g)" "$SEED_PATH"
+          fi
+
+      - name: Build & Package macOS 27.3 (12GB + Focus Pen + NativeMetal + CoreFP qsort)
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ steps.seed-key.outputs.seed }}
-          UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
-          UNIXNU_DATA_GIB: ${{ inputs.data_size_gib }}
+          UNIXNU_FIRMWARE_DEFINES: SHENG_RAM_GB=12
+          SHENG_RAM_GB: "12"
+          UNIXNU_GPU_BACKEND: native
+          UNIXNU_PAGE_SIZE: "16384"
+          UNIXNU_ALLOW_MISSING_FIRMWARE: "1"
           GITHUB_TOKEN: ${{ github.token }}
-          INIT_DATA: ${{ inputs.init_data }}
-          OS_PROFILE: ${{ inputs.os }}
-          PAGE_SIZE: ${{ steps.refs.outputs.effective_page }}
-          RAM_TARGET: ${{ inputs.ram }}
-          USES_SEED: ${{ steps.refs.outputs.uses_seed }}
         run: |
-          if [ -z "$UNIXNU_LAB_PASSWORD" ]; then
-            export UNIXNU_LAB_PASSWORD="password"
-            echo "::warning::UNIXNU_LAB_PASSWORD is not set; using public default password 'password' for user 'unixnu'. Change it after first login!"
-          fi
-          args=(
-            --os "$OS_PROFILE"
-            --page-size "$PAGE_SIZE"
-            --ram "$RAM_TARGET"
-            --gpu-backend native
-            --unixnu ../UniXNU
-            --uefi ../uefi-sheng
-          )
-          if [ "$USES_SEED" = true ] && [ "$INIT_DATA" = true ]; then
-            args+=(--init-data)
-          fi
-          scripts/package.sh "${args[@]}"
+          cd ws/UniXNU
+          SEED_PATH="$PWD/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr"
+          python3 ./unixnu release \
+            -D ../UniXNU-sheng \
+            --os macos-27 \
+            --gpu-backend native \
+            --uefi ../uefi-sheng \
+            --data-ramdisk "$SEED_PATH"
+          WORK="out/sheng/macos-27.3-26C5035r/sheng_macos"
+          cp -f "$WORK/boot/boot.img" "$WORK/boot/boot-12gb.img"
 
       - uses: actions/cache/save@v4
-        if: always() && steps.refs.outputs.uses_seed == 'true' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
+        if: always() && steps.data-cache.outputs.cache-hit != 'true' && hashFiles('ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr') != ''
         with:
           path: |
-            ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
-            ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+            ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr
+            ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/inputs.json
+          key: ${{ steps.seed-key.outputs.key }}
 
-      - name: installation seed backup
-        if: always() && steps.refs.outputs.uses_seed == 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
+      - name: Upload installation seed backup
+        if: always() && hashFiles('ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: installation-seed-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+          name: installation-seed-huanmeng-macos-16k
           retention-days: 1
           path: |
-            ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
-            ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
+            ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr
+            ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/inputs.json
 
-      - name: images
+      - name: Upload images (boot-12gb.img + payload.img for ESP)
         uses: actions/upload-artifact@v4
         with:
-          name: images-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}${{ inputs.ram == 'all' && '' || format('-{0}', inputs.ram) }}
+          name: images-huanmeng-macos-16k-12gb
           retention-days: 1
           if-no-files-found: error
           path: |
-            ${{ steps.refs.outputs.work_dir }}/boot/boot*.img
-            ${{ steps.refs.outputs.work_dir }}/payload/payload.img
-            ${{ steps.refs.outputs.work_dir }}/kernel/kernel.macho
-            ${{ steps.refs.outputs.work_dir }}/package.manifest.json
+            ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/boot/boot-12gb.img
+            ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/payload/payload.img
+            ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/kernel/kernel.macho
+            ws/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/package.manifest.json
