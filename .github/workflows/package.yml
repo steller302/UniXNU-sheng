@@ -286,7 +286,7 @@ jobs:
           from unixnu.cli import parser
           from unixnu.config import Context
           from unixnu.ipsw import Ipsw
-          args = parser().parse_args(['ipsw', '-D', '../UniXNU-sheng', '--os', 'macos-27'])
+          args = parser().parse_args(['ipsw', 'info', '-D', '../UniXNU-sheng', '--os', 'macos-27'])
           ctx = Context(args)
           print(Ipsw(ctx).disk_image('OS'))
           PY
