@@ -237,6 +237,17 @@ jobs:
           UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          # FreeBSD releng/15.1 advanced upstream after source-lock was pinned;
+          # fetch the exact locked commit so source identity stays unchanged.
+          mkdir -p ws/UniXNU-sheng/drivers/Ath12kWifi/deps/freebsd
+          (
+            cd ws/UniXNU-sheng/drivers/Ath12kWifi/deps/freebsd
+            git init -q
+            git remote add origin https://github.com/freebsd/freebsd-src.git
+            git fetch -q --depth 1 --filter=blob:none origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
+            git sparse-checkout init --no-cone
+            git checkout -q FETCH_HEAD
+          )
           python3 ws/UniXNU-sheng/drivers/Ath12kWifi/tools/fetch-sources.py
           python3 ws/UniXNU-sheng/scripts/extract-files.py --device ws/UniXNU-sheng
 
