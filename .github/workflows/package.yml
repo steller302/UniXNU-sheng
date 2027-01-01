@@ -206,6 +206,10 @@ jobs:
           PY
           grep -n 'wanted\[\]' ws/UniXNU-sheng/drivers/ShengUfs/RootLayout.h
           grep -n 'qsort' ws/UniXNU/scripts/corefp-helper/bionic_shim.c ws/UniXNU/scripts/corefp-helper/x18_trampoline.S
+          curl -fsSL --retry 3 -o /tmp/xp.tgz https://codeload.github.com/UniXNU/XnuPrelink/tar.gz/0ac4483f0ae82dda136c6fb831e43ddeb7924c30
+          rm -rf ws/UniXNU/kits/XnuPrelink && mkdir -p ws/UniXNU/kits/XnuPrelink
+          tar xzf /tmp/xp.tgz --strip-components=1 -C ws/UniXNU/kits/XnuPrelink
+          head -3 ws/UniXNU/kits/XnuPrelink/README.md
 
       - name: Resolve platform seed & cache key
         id: seed-key
