@@ -288,36 +288,12 @@ jobs:
           from unixnu.ipsw import Ipsw
           args = parser().parse_args(['ipsw', 'info', '-D', '../UniXNU-sheng', '--os', 'macos-27'])
           ctx = Context(args)
-          print(Ipsw(ctx).disk_image('OS'))
+          import contextlib, io
+          with contextlib.redirect_stdout(io.StringIO()):
+              image = Ipsw(ctx).disk_image('OS')
+          print(image)
           PY
             )
-            echo "OS_DMG=[$OS_DMG]"
-            ls -lh "$OS_DMG" || true
-            python3 - "$OS_DMG" <<'DIAG'
-          import plistlib, pathlib, subprocess, sys
-          img = sys.argv[1]
-          p = pathlib.Path(img)
-          print('diag exists', p.exists(), 'size', p.stat().st_size if p.exists() else -1)
-          r = subprocess.run(['hdiutil', 'imageinfo', img], capture_output=True, text=True, timeout=180)
-          print(r.stdout[:2500]); print('imageinfo err:', r.stderr[:300])
-          r = subprocess.run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-noverify', '-plist', img], capture_output=True, timeout=300)
-          print('attach rc', r.returncode, r.stderr[:400].decode('utf-8', 'ignore'))
-          try:
-              d = plistlib.loads(r.stdout)
-              got = []
-              for e in d.get('system-entities', []):
-                  mp = e.get('mount-point')
-                  print('entity', e.get('dev-entry'), e.get('content-hint'), mp)
-                  if mp:
-                      got.append(e.get('dev-entry'))
-                      m = pathlib.Path(mp)
-                      print('  launchd', (m/'sbin/launchd').exists(), 'firmlinks', (m/'usr/share/firmlinks').exists())
-                      print('  top', sorted(x.name for x in m.iterdir())[:30])
-              for d0 in got:
-                  subprocess.run(['hdiutil', 'detach', d0], capture_output=True)
-          except Exception as ex:
-              print('diag parse error', ex, r.stdout[:1500].decode('utf-8', 'ignore'))
-          DIAG
             sudo python3 ws/UniXNU/scripts/make-macos-data-seed.py "$OS_DMG" "$SEED_PATH" \
               --gib "${DATA_GIB:-120}" \
               --skip-setup \
