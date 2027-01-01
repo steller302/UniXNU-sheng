@@ -279,7 +279,7 @@ jobs:
               exit 1
             fi
             PASS="${UNIXNU_LAB_PASSWORD:-123456}"
-            (cd ws/UniXNU && python3 ./unixnu ipsw fetch -D ../UniXNU-sheng --os macos-27)
+            (cd ws/UniXNU && python3 ./unixnu fetch -D ../UniXNU-sheng --os macos-27 sm8550 && python3 ./unixnu ipsw fetch -D ../UniXNU-sheng --os macos-27)
             OS_DMG=$(cd ws/UniXNU && python3 - <<'PY'
           import sys
           sys.path.insert(0, 'scripts')
